@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import api, { getErrorMessage, isValidToken } from "@/lib/api";
+import api, { getErrorMessage, signIn } from "@/lib/api";
 import { Button } from "@/components/Button";
 import { Input } from "@/components/Input";
 import { GuestGuard } from "@/components/AuthGuard";
@@ -32,8 +32,8 @@ export default function Register() {
       return;
     }
 
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters long.");
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters long.");
       return;
     }
 
@@ -51,11 +51,7 @@ export default function Register() {
 
       // Auto-login
       try {
-        const { data } = await api.post("/users/login", { email: cleanEmail, password });
-        if (!isValidToken(data?.accessToken)) throw new Error("Invalid authentication response from server.");
-        localStorage.setItem("token", data.accessToken);
-
-        setTimeout(() => router.push("/"), 500);
+        await signIn(cleanEmail, password);
       } catch {
         setSuccess("");
         router.push("/login");
@@ -149,12 +145,12 @@ export default function Register() {
 
                 <div className="space-y-1.5">
                   <label htmlFor="reg-password" className="text-sm font-medium">Password</label>
-                  <Input id="reg-password" type="password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="new-password" minLength={6} />
+                  <Input id="reg-password" type="password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="new-password" minLength={8} />
                 </div>
 
                 <div className="space-y-1.5">
                   <label htmlFor="confirm-password" className="text-sm font-medium">Confirm Password</label>
-                  <Input id="confirm-password" type="password" placeholder="••••••••" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required autoComplete="new-password" minLength={6} />
+                  <Input id="confirm-password" type="password" placeholder="••••••••" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required autoComplete="new-password" minLength={8} />
                 </div>
 
                 <Button type="submit" className="w-full" size="lg" disabled={loading}>

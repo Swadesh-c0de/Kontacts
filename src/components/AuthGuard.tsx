@@ -1,56 +1,41 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
-import { isValidToken } from "@/lib/api";
+import { getServerSessionId, getSessionId, subscribeToSession } from "@/lib/session";
 
-export function AuthGuard({ children }: { children: React.ReactNode }) {
-  const [checked, setChecked] = useState(false);
-  const router = useRouter();
-
-  useEffect(() => {
-    const token = localStorage.getItem("token");
-    if (!isValidToken(token)) {
-      localStorage.removeItem("token");
-      router.replace("/login");
-    } else {
-      setChecked(true);
-    }
-  }, [router]);
-
-  if (!checked) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
-
-  return <>{children}</>;
+export function useSessionId() {
+  return useSyncExternalStore(subscribeToSession, getSessionId, getServerSessionId);
 }
 
-export function GuestGuard({ children }: { children: React.ReactNode }) {
-  const [checked, setChecked] = useState(false);
+function CheckingSession() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-background">
+      <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+    </div>
+  );
+}
+
+export function AuthGuard({ children }: { children: ReactNode }) {
+  const sessionId = useSessionId();
   const router = useRouter();
 
   useEffect(() => {
-    const token = localStorage.getItem("token");
-    if (isValidToken(token)) {
-      router.replace("/");
-    } else {
-      localStorage.removeItem("token");
-      setChecked(true);
-    }
-  }, [router]);
+    if (sessionId === null) router.replace("/login");
+  }, [router, sessionId]);
 
-  if (!checked) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
+  if (!sessionId) return <CheckingSession />;
+  return <Fragment key={sessionId}>{children}</Fragment>;
+}
 
-  return <>{children}</>;
+export function GuestGuard({ children }: { children: ReactNode }) {
+  const sessionId = useSessionId();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (sessionId) router.replace("/");
+  }, [router, sessionId]);
+
+  return sessionId === null ? <>{children}</> : <CheckingSession />;
 }

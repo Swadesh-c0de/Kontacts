@@ -6,20 +6,22 @@ import { ThemeToggle } from "./ThemeToggle";
 import { User, LayoutDashboard, Github, ExternalLink, Code2 } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
-import { isValidToken } from "@/lib/api";
+import { useSessionId } from "./AuthGuard";
 
 export default function Navbar() {
   const pathname = usePathname();
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const isAuthenticated = Boolean(useSessionId());
   const [scrolled, setScrolled] = useState(false);
-  const [navigating, setNavigating] = useState(false);
+  const [navigatingFrom, setNavigatingFrom] = useState<string | null>(null);
   const [isVisible, setIsVisible] = useState(true);
   const lastScrollYRef = useRef(0);
 
-  useEffect(() => {
-    setNavigating(false);
-    setIsAuthenticated(isValidToken(localStorage.getItem("token")));
-  }, [pathname]);
+  if (navigatingFrom !== null && navigatingFrom !== pathname) setNavigatingFrom(null);
+  const navigating = navigatingFrom === pathname;
+
+  function startNavigation(href: string) {
+    if (href !== pathname) setNavigatingFrom(pathname);
+  }
 
   useEffect(() => {
     const handleScroll = () => {
@@ -66,7 +68,7 @@ export default function Navbar() {
             : "w-full max-w-4xl h-16 sm:h-18 px-6 sm:px-8 shadow-none"
             }`}
         >
-          <Link href="/" className="flex items-center group transition-all duration-300 hover:scale-105 active:scale-95" onClick={() => setNavigating(true)}>
+          <Link href="/" className="flex items-center group transition-all duration-300 hover:scale-105 active:scale-95" onNavigate={() => startNavigation("/")}>
             <div className="relative flex flex-row items-center">
               <span className={`font-cursive font-bold -ml-0.5 text-primary/90 leading-none transition-all duration-500 text-2xl sm:text-3xl`}>Kontacts</span>
             </div>
@@ -81,7 +83,7 @@ export default function Navbar() {
                 <Link
                   key={link.name}
                   href={link.href}
-                  onClick={() => setNavigating(true)}
+                  onNavigate={() => startNavigation(link.href)}
                   className={`relative flex items-center gap-2.5 px-5 py-2.5 rounded-2xl text-sm font-bold transition-all duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.95] ${isActive
                     ? "bg-foreground text-background"
                     : "text-muted-foreground hover:text-foreground hover:bg-secondary/50"
@@ -175,7 +177,7 @@ export default function Navbar() {
               <Link
                 key={link.name}
                 href={link.href}
-                onClick={() => setNavigating(true)}
+                onNavigate={() => startNavigation(link.href)}
                 className={`group flex flex-col items-center justify-center flex-1 py-2 rounded-[1.5rem] transition-all duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-90 ${isActive
                   ? "bg-foreground text-background shadow-md shadow-foreground/20"
                   : "text-muted-foreground hover:text-foreground hover:bg-secondary/80"

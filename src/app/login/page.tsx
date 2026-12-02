@@ -1,24 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
-import api, { getErrorMessage, isValidToken } from "@/lib/api";
+import { getErrorMessage, signIn } from "@/lib/api";
 import { Button } from "@/components/Button";
 import { Input } from "@/components/Input";
 import { GuestGuard } from "@/components/AuthGuard";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { FadeUp, FadeIn } from "@/components/motion";
 import { motion } from "framer-motion";
-import { Loader2, ArrowRight, AlertCircle, CheckCircle2 } from "lucide-react";
+import { Loader2, ArrowRight, AlertCircle } from "lucide-react";
 
 export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
-  const router = useRouter();
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -29,13 +26,8 @@ export default function Login() {
     }
     setLoading(true);
     setError("");
-    setSuccess("");
     try {
-      const { data } = await api.post("/users/login", { email: cleanEmail, password });
-      if (!isValidToken(data?.accessToken)) throw new Error("Invalid authentication response from server.");
-      localStorage.setItem("token", data.accessToken);
-      setSuccess("Login successful! Redirecting...");
-      setTimeout(() => router.push("/"), 400);
+      await signIn(cleanEmail, password);
     } catch (err: unknown) {
       setError(getErrorMessage(err, "Login failed. Please check your credentials."));
       setLoading(false);
@@ -104,12 +96,6 @@ export default function Login() {
                   <FadeIn className="rounded-lg border border-border/60 bg-secondary/80 px-4 py-3 text-sm text-foreground font-bold flex items-center gap-2.5 shadow-sm">
                     <AlertCircle className="h-4 w-4 text-muted-foreground" />
                     {error}
-                  </FadeIn>
-                )}
-                {success && (
-                  <FadeIn className="rounded-lg border border-border/40 bg-secondary/40 px-4 py-3 text-sm text-muted-foreground font-bold flex items-center gap-2.5 shadow-sm">
-                    <CheckCircle2 className="h-4 w-4 opacity-60" />
-                    {success}
                   </FadeIn>
                 )}
 

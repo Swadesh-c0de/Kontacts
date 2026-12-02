@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, useMemo, useDeferredValue } from "react";
+import { useEffect, useState, useMemo, useDeferredValue } from "react";
 import api, { getErrorMessage } from "@/lib/api";
 import { Button } from "@/components/Button";
 import { Input } from "@/components/Input";
@@ -18,6 +18,10 @@ interface Contact {
 }
 
 export default function Dashboard() {
+  return <AuthGuard><ContactsDashboard /></AuthGuard>;
+}
+
+function ContactsDashboard() {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
@@ -35,16 +39,29 @@ export default function Dashboard() {
   const [form, setForm] = useState({ name: "", email: "", phone: "" });
   const [saving, setSaving] = useState(false);
 
-  const fetchContacts = useCallback(async () => {
-    try {
-      const { data } = await api.get("/contacts");
-      setContacts(Array.isArray(data) ? data : []);
-    } catch (err: unknown) {
-      setError(getErrorMessage(err, "Could not load contacts."));
-    } finally { setLoading(false); }
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get("/contacts", { signal: controller.signal })
+      .then(({ data }) => setContacts(Array.isArray(data) ? data : []))
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) setError(getErrorMessage(err, "Could not load contacts."));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
   }, []);
 
-  useEffect(() => { fetchContacts(); }, [fetchContacts]);
+  function updateSearch(value: string) {
+    setSearch(value);
+    setCurrentPage(1);
+  }
+
+  function updateSort(value: "name" | "email") {
+    if (value === sortBy) return;
+    setSortBy(value);
+    setCurrentPage(1);
+  }
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -138,10 +155,6 @@ export default function Dashboard() {
   const deferredSearch = useDeferredValue(search);
   const isSearching = search !== deferredSearch;
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [deferredSearch, sortBy]);
-
   const filtered = useMemo(() => {
     let result = contacts;
     if (deferredSearch) {
@@ -163,11 +176,9 @@ export default function Dashboard() {
   const totalPages = Math.ceil(filtered.length / CONTACTS_PER_PAGE);
 
   // Auto-clamp page index if contacts were deleted or filtered out
-  useEffect(() => {
-    if (currentPage > totalPages && totalPages > 0) {
-      setCurrentPage(totalPages);
-    }
-  }, [currentPage, totalPages]);
+  if (currentPage > Math.max(1, totalPages)) {
+    setCurrentPage(Math.max(1, totalPages));
+  }
 
   const paginatedContacts = useMemo(() => {
     const start = (currentPage - 1) * CONTACTS_PER_PAGE;
@@ -175,7 +186,7 @@ export default function Dashboard() {
   }, [filtered, currentPage]);
 
   return (
-    <AuthGuard>
+    <>
       {loading ? (
         <div className="min-h-screen flex flex-col items-center justify-center">
           <FadeIn>
@@ -224,10 +235,10 @@ export default function Dashboard() {
                     className="w-full h-11 glass border-border/40 rounded-2xl pl-10 pr-10 text-sm placeholder:text-muted-foreground/20 focus:outline-none focus:border-foreground/20 focus:bg-secondary/40 transition-all duration-300 shadow-sm"
                     placeholder="Search your contacts..."
                     value={search}
-                    onChange={(e) => setSearch(e.target.value)}
+                    onChange={(e) => updateSearch(e.target.value)}
                   />
                   {search && !isSearching && (
-                    <button onClick={() => setSearch("")} aria-label="Clear search" className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground/30 hover:text-foreground transition-all duration-300 active:scale-95">
+                    <button onClick={() => updateSearch("")} aria-label="Clear search" className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground/30 hover:text-foreground transition-all duration-300 active:scale-95">
                       <X className="h-4 w-4" />
                     </button>
                   )}
@@ -271,13 +282,13 @@ export default function Dashboard() {
                   <div className="hidden md:flex h-10 items-center gap-1 rounded-[1.25rem] border border-border/40 bg-secondary/30 p-1 ml-1">
                     <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-muted-foreground/40 px-2">Sort</span>
                     <button
-                      onClick={() => setSortBy("name")}
+                      onClick={() => updateSort("name")}
                       className={`h-8 px-3 rounded-full text-xs font-bold transition-all duration-300 ${sortBy === "name" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
                     >
                       Name
                     </button>
                     <button
-                      onClick={() => setSortBy("email")}
+                      onClick={() => updateSort("email")}
                       className={`h-8 px-3 rounded-full text-xs font-bold transition-all duration-300 ${sortBy === "email" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
                     >
                       Email
@@ -287,7 +298,7 @@ export default function Dashboard() {
                   {/* Mobile Sort Toggle */}
                   <div className="md:hidden flex items-center justify-center">
                     <button
-                      onClick={() => setSortBy(sortBy === "name" ? "email" : "name")}
+                      onClick={() => updateSort(sortBy === "name" ? "email" : "name")}
                       className="h-10 px-4 flex items-center gap-2 rounded-xl border border-border/40 bg-secondary/30 text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground active:scale-95 transition-all shadow-sm hover:border-border/60 hover:text-foreground"
                       aria-label="Toggle Sort"
                     >
@@ -356,7 +367,7 @@ export default function Dashboard() {
                     No results for &quot;<span className="text-foreground font-medium">{search}</span>&quot;. Try checking for typos or clear your search.
                   </p>
                   <div className="flex items-center justify-center gap-2">
-                    <Button variant="outline" size="sm" onClick={() => setSearch("")} className="rounded-full px-5 h-9 text-xs font-bold">
+                    <Button variant="outline" size="sm" onClick={() => updateSearch("")} className="rounded-full px-5 h-9 text-xs font-bold">
                       Clear Search
                     </Button>
                     <Button
@@ -642,6 +653,6 @@ export default function Dashboard() {
           </AnimatePresence>
         </div>
       )}
-    </AuthGuard>
+    </>
   );
 }

@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
-import { useRouter } from "next/navigation";
-import api, { getErrorMessage } from "@/lib/api";
+import { useEffect, useState } from "react";
+import api, { endSession, getErrorMessage } from "@/lib/api";
 import { Button } from "@/components/Button";
 import { AuthGuard } from "@/components/AuthGuard";
 import { FadeUp, FadeIn, ScaleIn } from "@/components/motion";
@@ -17,9 +16,12 @@ interface UserProfile {
 }
 
 export default function Profile() {
+  return <AuthGuard><ProfileContent /></AuthGuard>;
+}
+
+function ProfileContent() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
-  const router = useRouter();
 
   // Modal states
   const [editOpen, setEditOpen] = useState(false);
@@ -28,6 +30,7 @@ export default function Profile() {
 
   // Status states
   const [saving, setSaving] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -36,16 +39,18 @@ export default function Profile() {
   const [editForm, setEditForm] = useState({ username: "", email: "" });
   const [passwordForm, setPasswordForm] = useState({ currentPassword: "", newPassword: "" });
 
-  const fetchProfile = useCallback(async () => {
-    try {
-      const { data } = await api.get("/users/profile");
-      setUser(data);
-    } catch {
-      // AuthGuard handles initial check
-    } finally { setLoading(false); }
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get<UserProfile>("/users/profile", { signal: controller.signal })
+      .then(({ data }) => setUser(data))
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) setError(getErrorMessage(err, "Could not load profile."));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
   }, []);
-
-  useEffect(() => { fetchProfile(); }, [fetchProfile]);
 
   // Keyboard accessibility: dismiss modals on Escape
   useEffect(() => {
@@ -72,9 +77,14 @@ export default function Profile() {
   }, [editOpen, passwordOpen, deleteOpen]);
 
   const handleLogout = async () => {
-    try { await api.get("/users/logout"); } catch { /* ignore */ }
-    localStorage.removeItem("token");
-    router.push("/login");
+    setSigningOut(true);
+    setError(null);
+    try {
+      await endSession({ method: "POST", url: "/users/logout" });
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Failed to sign out."));
+      setSigningOut(false);
+    }
   };
 
   const openEdit = () => {
@@ -121,8 +131,8 @@ export default function Profile() {
 
   const handlePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (passwordForm.newPassword.length < 6) {
-      setFormError("New password must be at least 6 characters long.");
+    if (passwordForm.newPassword.length < 8) {
+      setFormError("New password must be at least 8 characters long.");
       return;
     }
     setSaving(true);
@@ -130,10 +140,7 @@ export default function Profile() {
     setSuccess(null);
     setFormError(null);
     try {
-      await api.put("/users/change-password", passwordForm);
-      setSuccess("Password changed successfully!");
-      setPasswordOpen(false);
-      setPasswordForm({ currentPassword: "", newPassword: "" });
+      await endSession({ method: "PUT", url: "/users/change-password", data: passwordForm });
     } catch (err: unknown) {
       setFormError(getErrorMessage(err, "Failed to change password."));
     } finally {
@@ -147,9 +154,7 @@ export default function Profile() {
     setSuccess(null);
     setFormError(null);
     try {
-      await api.delete("/users/profile");
-      localStorage.removeItem("token");
-      router.push("/login");
+      await endSession({ method: "DELETE", url: "/users/profile" });
     } catch (err: unknown) {
       setFormError(getErrorMessage(err, "Failed to delete account."));
       setSaving(false);
@@ -159,7 +164,7 @@ export default function Profile() {
   const initial = user?.username?.charAt(0)?.toUpperCase() || "U";
 
   return (
-    <AuthGuard>
+    <>
       {loading ? (
         <div className="min-h-screen flex items-center justify-center">
           <FadeIn>
@@ -234,11 +239,12 @@ export default function Profile() {
                   </Button>
                   <Button
                     onClick={handleLogout}
+                    disabled={signingOut}
                     variant="ghost"
                     className="rounded-full h-10 px-4 text-xs font-bold flex-1 sm:flex-initial gap-2 text-muted-foreground hover:text-foreground hover:bg-background/60"
                   >
                     <LogOut className="h-3.5 w-3.5" />
-                    Sign Out
+                    {signingOut ? "Signing out…" : "Sign Out"}
                   </Button>
                 </div>
               </div>
@@ -391,6 +397,7 @@ export default function Profile() {
                       <h2 className="text-xl font-bold tracking-tight">Change Password</h2>
                       <button type="button" onClick={() => { setPasswordOpen(false); setPasswordForm({ currentPassword: "", newPassword: "" }); }} aria-label="Close modal" className="rounded-full p-2 text-muted-foreground hover:text-foreground hover:bg-secondary/80 transition-colors bg-secondary/50"><X className="h-4 w-4" /></button>
                     </div>
+                    <p className="mb-4 text-sm text-muted-foreground">You’ll need to sign in again after changing your password.</p>
                     <form onSubmit={handlePassword} className="space-y-4">
                       {formError && (
                         <FadeIn className="rounded-lg border border-border/60 bg-secondary/80 px-4 py-3 text-sm text-foreground font-bold flex items-center gap-2.5 shadow-sm">
@@ -400,11 +407,11 @@ export default function Profile() {
                       )}
                       <div className="space-y-2">
                         <label htmlFor="current-password" className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest">Current Password</label>
-                        <Input id="current-password" className="rounded-xl h-12 px-4" type="password" value={passwordForm.currentPassword} onChange={(e) => setPasswordForm({ ...passwordForm, currentPassword: e.target.value })} required autoFocus />
+                        <Input id="current-password" autoComplete="current-password" className="rounded-xl h-12 px-4" type="password" value={passwordForm.currentPassword} onChange={(e) => setPasswordForm({ ...passwordForm, currentPassword: e.target.value })} required autoFocus />
                       </div>
                       <div className="space-y-2">
                         <label htmlFor="new-password" className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest">New Password</label>
-                        <Input id="new-password" className="rounded-xl h-12 px-4" type="password" value={passwordForm.newPassword} onChange={(e) => setPasswordForm({ ...passwordForm, newPassword: e.target.value })} required />
+                        <Input id="new-password" minLength={8} autoComplete="new-password" className="rounded-xl h-12 px-4" type="password" value={passwordForm.newPassword} onChange={(e) => setPasswordForm({ ...passwordForm, newPassword: e.target.value })} required />
                       </div>
                       <div className="flex justify-end gap-2 pt-4">
                         <Button type="button" variant="ghost" className="rounded-xl h-11" onClick={() => { setPasswordOpen(false); setPasswordForm({ currentPassword: "", newPassword: "" }); }}>Cancel</Button>
@@ -458,6 +465,6 @@ export default function Profile() {
           </AnimatePresence>
         </div>
       )}
-    </AuthGuard>
+    </>
   );
 }
